@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Зымыран ұшыру — VR физика симуляциясы</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #app{position:fixed;inset:0}
+  #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 25%,rgba(0,0,0,1) 85%);opacity:0}
+  #panel{position:fixed;top:10px;left:10px;width:320px;max-height:calc(100% - 20px);overflow:auto;background:rgba(10,16,32,.88);color:#e8eefc;border-radius:12px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.4);backdrop-filter:blur(4px)}
+  .hdr{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.1);position:sticky;top:0;background:rgba(10,16,32,.96);z-index:2}
+  .hdr b{font-size:15px}
+  #body{padding:10px 12px}
+  #panel.collapsed #body{display:none}
+  button{background:#26324f;color:#e8eefc;border:1px solid #3a4a72;border-radius:8px;padding:6px 9px;font-size:13px;cursor:pointer}
+  button:hover{background:#31406a}
+  button.on{background:#3d6fe0;border-color:#5c88f0}
+  button:disabled{opacity:.45;cursor:default}
+  #launch{width:100%;padding:10px;font-size:15px;font-weight:600;background:#d9532c;border-color:#f06a40;margin:6px 0}
+  #launch.reset{background:#2c7ad9;border-color:#4a92ef}
+  .row{margin:7px 0}
+  .row label{display:flex;justify-content:space-between;font-size:12px;color:#b7c3e0}
+  .row label span{color:#fff;font-weight:600}
+  input[type=range]{width:100%;accent-color:#f06a40}
+  .chk{display:flex;gap:6px;align-items:center;font-size:12px;color:#b7c3e0;margin:6px 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin:6px 0}
+  .grid div{display:flex;justify-content:space-between;border-bottom:1px dotted rgba(255,255,255,.08);padding:2px 0}
+  .grid div span:first-child{color:#9fb0d4}
+  .grid div span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+  .btns{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .btns small{color:#9fb0d4;margin-right:2px}
+  h4{margin:12px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#8fa2cc}
+  #status{background:rgba(255,255,255,.06);border-radius:8px;padding:7px 9px;margin:6px 0;line-height:1.35}
+  #warn{color:#ffb35c;font-size:12px;margin-top:4px}
+  #gbox{background:rgba(255,255,255,.05);border-radius:10px;padding:8px 10px;margin:6px 0}
+  #gbig{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+  #gstate{font-weight:600;margin-left:8px}
+  #gbar{height:8px;border-radius:4px;background:linear-gradient(90deg,#7fd3ff 0%,#8fe08f 12%,#ffd27a 33%,#ff9a4a 66%,#ff4a4a 100%);position:relative;margin:6px 0 2px}
+  #gmark{position:absolute;top:-4px;width:3px;height:16px;background:#fff;border-radius:2px;left:11%}
+  .gsc{display:flex;justify-content:space-between;font-size:10px;color:#8fa2cc}
+  canvas#chart{width:100%;height:140px;background:rgba(0,0,0,.25);border-radius:8px;display:block}
+  details{margin-top:8px}
+  summary{cursor:pointer;color:#b7c3e0}
+  .f{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:rgba(255,255,255,.05);padding:6px 8px;border-radius:6px;margin:4px 0;line-height:1.5}
+  .note{font-size:11px;color:#9fb0d4;line-height:1.4}
+  #vrbtn{width:100%;margin-top:8px;padding:9px;background:#6a3fd1;border-color:#8a63ee;font-weight:600}
+  #vrnote{font-size:11px;color:#9fb0d4;margin-top:4px;line-height:1.35}
+  #cd{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);font-size:120px;font-weight:800;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none;display:none}
+  .lg{display:flex;gap:10px;font-size:11px;color:#b7c3e0;margin:4px 0;flex-wrap:wrap}
+  .lg i{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
+  @media (max-width:600px){#panel{width:calc(100% - 20px);max-height:55%}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="vig"></div>
+<div id="cd"></div>
+<div id="panel">
+  <div class="hdr"><b>🚀 Зымыран және ғарышкер</b><button id="toggle" title="Жасыру/көрсету">▾</button></div>
+  <div id="body">
+    <div class="row"><label>Құрғақ масса (корпус + жүк) <span id="vDry"></span></label><input id="sDry" type="range" min="100" max="3000" step="50"></div>
+    <div class="row"><label>Отын массасы <span id="vFuel"></span></label><input id="sFuel" type="range" min="0" max="8000" step="50"></div>
+    <div class="row"><label>Тарту күші, T <span id="vThr"></span></label><input id="sThr" type="range" min="5" max="250" step="1"></div>
+    <div class="row"><label><em style="font-style:normal">Меншікті импульс, I<sub>sp</sub></em> <span id="vIsp"></span></label><input id="sIsp" type="range" min="150" max="450" step="5"></div>
+    <div class="row"><label>Ғарышкер массасы <span id="vAst"></span></label><input id="sAst" type="range" min="45" max="120" step="1"></div>
+    <label class="chk"><input type="checkbox" id="lim"> Дроссель: асқын жүктемені шектеу, n ≤ <b id="limV">4</b> g</label>
+    <div class="row" id="limRow" style="display:none"><input id="sLim" type="range" min="2" max="8" step="0.5"></div>
+
+    <div class="grid">
+      <div><span>m₀</span><span id="dM0"></span></div>
+      <div><span>T / (m₀g)</span><span id="dTwr"></span></div>
+      <div><span>Отын шығыны</span><span id="dMdot"></span></div>
+      <div><span>Жану уақыты</span><span id="dBurn"></span></div>
+      <div><span>n бастапқы</span><span id="dN0"></span></div>
+      <div><span>n соңғы</span><span id="dN1"></span></div>
+      <div style="grid-column:1/3"><span>Циолковский Δv (идеал)</span><span id="dDv"></span></div>
+    </div>
+    <div id="warn"></div>
+
+    <button id="launch">Ұшыру</button>
+    <div class="btns"><small>Уақыт:</small><button data-w="1" class="w on">1×</button><button data-w="10" class="w">10×</button><button data-w="50" class="w">50×</button></div>
+    <div class="btns"><small>Камера:</small><button data-c="follow" class="c on">Ілесу</button><button data-c="ground" class="c">Жерден</button><button data-c="astro" class="c">👨‍🚀 Ғарышкер</button></div>
+
+    <div id="status"></div>
+
+    <h4>👨‍🚀 Ғарышкер не сезінеді</h4>
+    <div id="gbox">
+      <div><span id="gbig">1,0 g</span><span id="gstate"></span></div>
+      <div id="gbar"><div id="gmark"></div></div>
+      <div class="gsc"><span>0</span><span>1</span><span>3</span><span>6</span><span>9 g</span></div>
+    </div>
+    <div class="grid">
+      <div><span>Салмағы</span><span id="aW"></span></div>
+      <div><span>Таразыда</span><span id="aKg"></span></div>
+      <div><span>Макс. n</span><span id="aMaxN"></span></div>
+      <div><span>Салмақсыздық</span><span id="aZero"></span></div>
+    </div>
+
+    <h4>Зымыран көрсеткіштері</h4>
+    <div class="grid">
+      <div><span>Уақыт</span><span id="rT"></span></div>
+      <div><span>Биіктік</span><span id="rH"></span></div>
+      <div><span>Жылдамдық</span><span id="rV"></span></div>
+      <div><span>Үдеу</span><span id="rA"></span></div>
+      <div><span>Масса</span><span id="rM"></span></div>
+      <div><span>Отын</span><span id="rF"></span></div>
+      <div><span>Апогей</span><span id="rMaxH"></span></div>
+      <div><span>Макс. жылд.</span><span id="rMaxV"></span></div>
+    </div>
+
+    <h4>Графиктер</h4>
+    <div class="lg"><span><i style="background:#5ab0ff"></i>Биіктік h(t)</span><span><i style="background:#ff9a4a"></i>Жылдамдық v(t)</span><span><i style="background:#8fe08f"></i>Асқын жүктеме n(t)</span></div>
+    <canvas id="chart" width="600" height="280"></canvas>
+
+    <details>
+      <summary>Физикалық модель (формулалар)</summary>
+      <div class="f">ΣF = T − m·g(h) − D</div>
+      <div class="f">a = ΣF / m,&nbsp; ṁ = T / (I<sub>sp</sub>·g₀)</div>
+      <div class="f">g(h) = g₀·(R / (R + h))²</div>
+      <div class="f">D = ½·ρ(h)·v²·C<sub>d</sub>·S,&nbsp; ρ(h) = ρ₀·e<sup>−h/H</sup></div>
+      <div class="f">Δv = I<sub>sp</sub>·g₀·ln(m₀ / m<sub>құрғақ</sub>)</div>
+      <div class="f">n = (T − D) / (m·g₀) = (a + g) / g₀</div>
+      <div class="f">P = m<sub>ғ</sub>·g₀·n &nbsp;(ғарышкердің салмағы)</div>
+      <div class="note">Асқын жүктеме n — ғарышкерге орындық әсер ететін күштің оның Жердегі салмағына қатынасы. Қозғалтқыш сөнгенде T = 0 болады, жоғары атмосферада D ≈ 0, демек n ≈ 0. Бұл <b>салмақсыздық</b>: гравитация бар, бірақ кабина да, ғарышкер де бірге еркін құлайды. Жүктеме шектері шамамен, «арқамен жату» күйіне берілген.</div>
+      <div class="note" style="margin-top:6px">g₀ = 9,81 м/с², R = 6371 км, ρ₀ = 1,225 кг/м³, H = 8,5 км, C<sub>d</sub> = 0,5, S = 1,13 м². Ұшу тік бағытта, есептеу қадамы 0,01 с.</div>
+    </details>
+
+    <button id="vrbtn" disabled>VR тексерілуде…</button>
+    <div id="vrnote"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+// ---------- Физика ----------
+const g0=9.80665,R=6371000,rho0=1.225,Hs=8500,Cd=0.5,A=Math.PI*0.6*0.6;
+const P={dry:500,fuel:1500,thrust:40,isp:250,ast:75,lim:false,limN:4};
+let S,warp=1,cam='follow',countdown=0;
+function resetSim(){S={t:0,h:0,v:0,a:0,n:1,fuel:P.fuel,state:'idle',maxH:0,maxV:0,maxN:1,zeroT:0,impact:0,hist:[{t:0,h:0,v:0,n:1}],lastHist:0,note:'',burnT:null,apoT:null};}
+resetSim();
+const mass=()=>P.dry+S.fuel;
+function step(dt){
+  const m=mass(),burning=S.fuel>0;
+  const g=g0*Math.pow(R/(R+S.h),2);
+  const rho=rho0*Math.exp(-S.h/Hs);
+  const D=0.5*rho*S.v*Math.abs(S.v)*Cd*A;
+  let T=burning?P.thrust*1000:0;
+  if(burning&&P.lim)T=Math.max(0,Math.min(T,P.limN*m*g0+D));
+  const F=T-m*g-D;
+  if(burning){S.fuel=Math.max(0,S.fuel-T/(P.isp*g0)*dt);if(S.fuel===0&&S.burnT===null)S.burnT=S.t+dt;}
+  S.t+=dt;
+  if(S.h<=0&&S.maxH<1&&F<=0){
+    S.a=0;S.v=0;S.h=0;S.n=g/g0;
+    if(S.fuel===0){S.state='landed';S.note='Тарту күші салмақтан аз болды — зымыран көтерілмеді. Тарту күшін арттырыңыз немесе массаны азайтыңыз.';}
+    return;
+  }
+  S.a=F/m;S.v+=S.a*dt;S.h+=S.v*dt;
+  S.n=(T-D)/(m*g0);
+  if(S.n>S.maxN)S.maxN=S.n;
+  if(S.maxH>1&&Math.abs(S.n)<0.05)S.zeroT+=dt;
+  if(S.h>S.maxH)S.maxH=S.h;
+  if(Math.abs(S.v)>S.maxV)S.maxV=Math.abs(S.v);
+  if(S.v<0&&S.apoT===null&&S.maxH>1)S.apoT=S.t;
+  if(S.h<=0&&S.maxH>=1){
+    S.impact=-S.v;S.h=0;S.v=0;S.a=0;S.n=1;S.state='landed';
+    S.note='Зымыран жерге қайтып түсті. Соққы жылдамдығы: '+fmtV(S.impact)+'. Нағыз ғарыш кемесі қону үшін парашют пайдаланады.';
+    S.hist.push({t:S.t,h:0,v:-S.impact,n:1});
+  }
+  if(S.t-S.lastHist>=0.5){S.hist.push({t:S.t,h:S.h,v:S.v,n:S.n});S.lastHist=S.t;}
+}
+// ---------- Пішімдеу ----------
+const nf=(x,d)=>x.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d});
+function fmtH(h){return Math.abs(h)<1000?nf(h,0)+' м':nf(h/1000,Math.abs(h)<100000?2:1)+' км';}
+function fmtV(v){return nf(v,0)+' м/с';}
+function fmtT(t){if(t<60)return nf(t,1)+' с';const m=Math.floor(t/60);return m+' мин '+nf(t-m*60,0)+' с';}
+function gZone(n){
+  if(S.state==='flying'&&S.maxH>1&&Math.abs(n)<0.05)return['Салмақсыздық','#7fd3ff'];
+  if(n<0.8)return['Жеңілдік сезімі','#7fd3ff'];
+  if(n<1.5)return['Қалыпты','#8fe08f'];
+  if(n<3)return['Жеңіл жүктеме','#c8e07a'];
+  if(n<6)return['Ауыр: тыныс алу қиындайды','#ffb35c'];
+  if(n<9)return['Өте ауыр: тек жатып, қысқа уақыт','#ff7a4a'];
+  return['Қауіпті: көз қарауытуы, есінен тану мүмкін','#ff4a4a'];
+}
+
+// ---------- Басқару панелі ----------
+const sl=[['sDry','vDry','dry',v=>nf(v,0)+' кг'],['sFuel','vFuel','fuel',v=>nf(v,0)+' кг'],['sThr','vThr','thrust',v=>nf(v,0)+' кН'],['sIsp','vIsp','isp',v=>nf(v,0)+' с'],['sAst','vAst','ast',v=>nf(v,0)+' кг'],['sLim','limV','limN',v=>nf(v,1)]];
+sl.forEach(([s,l,k,f])=>{const el=$(s);el.value=P[k];$(l).textContent=f(P[k]);el.addEventListener('input',()=>{P[k]=+el.value;$(l).textContent=f(P[k]);if(S.state==='idle')S.fuel=P.fuel;updDerived();});});
+$('lim').addEventListener('change',e=>{P.lim=e.target.checked;$('limRow').style.display=P.lim?'block':'none';updDerived();});
+function updDerived(){
+  const m0=P.dry+P.fuel,twr=P.thrust*1000/(m0*g0),mdot=P.thrust*1000/(P.isp*g0);
+  const n1=P.thrust*1000/(P.dry*g0);
+  $('dM0').textContent=nf(m0,0)+' кг';
+  $('dTwr').textContent=nf(twr,2);
+  $('dMdot').textContent=nf(mdot,1)+' кг/с';
+  $('dBurn').textContent=(P.lim&&n1>P.limN?'≥ ':'')+fmtT(P.fuel/mdot);
+  $('dN0').textContent=nf(Math.min(twr,P.lim?P.limN:99),1)+' g';
+  $('dN1').textContent=(P.fuel>0?nf(Math.min(n1,P.lim?P.limN:99),1):'—')+' g';
+  $('dDv').textContent=fmtV(P.isp*g0*Math.log(m0/P.dry));
+  let w='';
+  if(twr<=1)w='⚠ T/(m₀g) ≤ 1: тарту күші салмақтан аз, зымыран көтерілмейді.';
+  else if(!P.lim&&n1>6)w='⚠ Отын біткенге дейін масса азаяды, сондықтан n '+nf(n1,1)+' g-ге дейін өседі. Ғарышкер үшін бұл тым көп. Дроссельді қосып көріңіз.';
+  else if(twr<1.2)w='Тарту/салмақ қатынасы аз — гравитациялық шығын үлкен болады.';
+  $('warn').textContent=w;
+}
+updDerived();
+function setSliders(dis){sl.forEach(([s])=>$(s).disabled=dis);$('lim').disabled=dis;}
+$('toggle').onclick=()=>{$('panel').classList.toggle('collapsed');$('toggle').textContent=$('panel').classList.contains('collapsed')?'▸':'▾';};
+function doLaunch(){
+  if(S.state==='idle'){S.state='countdown';countdown=3;setSliders(true);}
+  else if(S.state==='landed'){resetSim();setSliders(false);clearSmoke();resetObjs();placeDesktopCam();}
+  else{S.state='landed';S.n=1;S.note='Ұшу тоқтатылды.';}
+}
+$('launch').onclick=doLaunch;
+document.querySelectorAll('button.w').forEach(b=>b.onclick=()=>setWarp(+b.dataset.w));
+function setWarp(w){warp=w;document.querySelectorAll('button.w').forEach(b=>b.classList.toggle('on',+b.dataset.w===w));}
+document.querySelectorAll('button.c').forEach(b=>b.onclick=()=>setCam(b.dataset.c));
+const camNames={follow:'Ілесу',ground:'Жерден',astro:'Ғарышкер'};
+function setCam(c){cam=c;document.querySelectorAll('button.c').forEach(b=>b.classList.toggle('on',b.dataset.c===c));cabin.visible=c==='astro';nose.visible=c!=='astro';placeDesktopCam();}
+
+// ---------- 3D сахна ----------
+const renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;
+$('app').appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const skyDay=new THREE.Color(0x8cc8ee),skySpace=new THREE.Color(0x02030a);
+scene.background=skyDay.clone();
+const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.05,2e7);
+const rig=new THREE.Group();scene.add(rig);rig.add(camera);
+const controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.enablePan=false;
+const CAB=10; // кабина еденінің биіктігі (зымыран табанынан)
+function placeDesktopCam(){
+  if(cam==='astro'){controls.minDistance=0.2;controls.maxDistance=1.1;const ty=S.h+CAB+1.0;camera.position.set(0.75,ty+0.35,0.55);controls.target.set(0,ty,0);}
+  else{controls.minDistance=6;controls.maxDistance=Infinity;const ty=(cam==='follow'?S.h:0)+6;camera.position.set(22,ty,30);controls.target.set(0,ty,0);}
+  controls.update();
+}
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x4a5a3a,0.85));
+const sun=new THREE.DirectionalLight(0xffffff,1.0);sun.position.set(300,600,200);scene.add(sun);
+
+// Жер шары
+const earth=new THREE.Mesh(new THREE.SphereGeometry(R,160,80),new THREE.MeshLambertMaterial({color:0x3b7046}));
+earth.position.y=-R-1.3;scene.add(earth);
+function gridTex(){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle='#4f8340';x.fillRect(0,0,128,128);x.strokeStyle='#5e9550';x.lineWidth=3;x.strokeRect(0,0,128,128);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(300,300);t.anisotropy=8;return t;}
+const ground=new THREE.Mesh(new THREE.CircleGeometry(3000,64),new THREE.MeshLambertMaterial({map:gridTex()}));
+ground.rotation.x=-Math.PI/2;ground.position.y=-1;scene.add(ground);
+const pad=new THREE.Mesh(new THREE.CylinderGeometry(9,10,1,40),new THREE.MeshLambertMaterial({color:0x9a9a9a}));pad.position.y=-0.5;scene.add(pad);
+const tower=new THREE.Group();
+const tMat=new THREE.MeshLambertMaterial({color:0xb03a2e});
+for(const [x,z] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const p=new THREE.Mesh(new THREE.BoxGeometry(0.3,18,0.3),tMat);p.position.set(x,9,z);tower.add(p);}
+for(let y=1;y<18;y+=2){const b=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.2,2.3),tMat);b.position.y=y;tower.add(b);}
+const arm=new THREE.Mesh(new THREE.BoxGeometry(3,0.3,0.4),tMat);arm.position.set(1.8,10,0);tower.add(arm);
+tower.position.set(-4.6,0,0);scene.add(tower);
+const rnd=(a,b)=>a+Math.random()*(b-a);
+for(let i=0;i<45;i++){const h=rnd(8,55),r=rnd(250,2600),an=Math.random()*Math.PI*2;const b=new THREE.Mesh(new THREE.BoxGeometry(rnd(10,30),h,rnd(10,30)),new THREE.MeshLambertMaterial({color:new THREE.Color().setHSL(0.6,0.05,rnd(0.45,0.75))}));b.position.set(Math.cos(an)*r,h/2-1,Math.sin(an)*r);scene.add(b);}
+const treeG=new THREE.ConeGeometry(2,7,8),treeM=new THREE.MeshLambertMaterial({color:0x2d5a2a});
+for(let i=0;i<120;i++){const r=rnd(40,400),an=Math.random()*Math.PI*2;const t=new THREE.Mesh(treeG,treeM);t.position.set(Math.cos(an)*r,2.5,Math.sin(an)*r);scene.add(t);}
+
+// Зымыран
+const rocket=new THREE.Group();scene.add(rocket);
+const white=new THREE.MeshLambertMaterial({color:0xf2f2f2}),red=new THREE.MeshLambertMaterial({color:0xd23b2b}),dark=new THREE.MeshLambertMaterial({color:0x333333});
+const body=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.6,9,28),white);body.position.y=5.5;rocket.add(body);
+const nose=new THREE.Mesh(new THREE.ConeGeometry(0.6,2.2,28),red);nose.position.y=11.1;rocket.add(nose);
+const band=new THREE.Mesh(new THREE.CylinderGeometry(0.62,0.62,0.4,28),dark);band.position.y=8.3;rocket.add(band);
+const nozzle=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.55,1,20),dark);nozzle.position.y=0.5;rocket.add(nozzle);
+for(let i=0;i<4;i++){const f=new THREE.Mesh(new THREE.BoxGeometry(0.08,1.8,1.1),red);const an=i*Math.PI/2;f.position.set(Math.cos(an)*0.95,1.9,Math.sin(an)*0.95);f.rotation.y=-an+Math.PI/2;rocket.add(f);}
+const flame=new THREE.Group();
+const fo=new THREE.Mesh(new THREE.ConeGeometry(0.5,4,18),new THREE.MeshBasicMaterial({color:0xff7a1a,transparent:true,opacity:0.85,depthWrite:false}));fo.rotation.x=Math.PI;fo.position.y=-2;flame.add(fo);
+const fi=new THREE.Mesh(new THREE.ConeGeometry(0.28,2.4,14),new THREE.MeshBasicMaterial({color:0xfff2a0}));fi.rotation.x=Math.PI;fi.position.y=-1.2;flame.add(fi);
+flame.visible=false;rocket.add(flame);
+
+// Ғарышкер кабинасы (шыны капсула)
+const cabin=new THREE.Group();cabin.position.y=CAB;cabin.visible=false;rocket.add(cabin);
+const CR=1.4,CH=2.5;
+const glass=new THREE.MeshPhongMaterial({color:0xaad8ff,transparent:true,opacity:0.13,side:THREE.DoubleSide,depthWrite:false,shininess:90});
+const gw=new THREE.Mesh(new THREE.CylinderGeometry(CR,CR,CH,40,1,true),glass);gw.position.y=CH/2;cabin.add(gw);
+const dome=new THREE.Mesh(new THREE.SphereGeometry(CR,40,16,0,Math.PI*2,0,Math.PI/2),glass);dome.position.y=CH;cabin.add(dome);
+const frameM=new THREE.MeshLambertMaterial({color:0x5a6070});
+for(let i=0;i<8;i++){const an=i*Math.PI/4;const b=new THREE.Mesh(new THREE.BoxGeometry(0.05,CH,0.05),frameM);b.position.set(Math.cos(an)*CR,CH/2,Math.sin(an)*CR);cabin.add(b);}
+for(const y of [0.02,1.0,CH]){const r=new THREE.Mesh(new THREE.TorusGeometry(CR,0.03,6,48),frameM);r.rotation.x=Math.PI/2;r.position.y=y;cabin.add(r);}
+const floor=new THREE.Mesh(new THREE.CylinderGeometry(CR,CR,0.1,40),new THREE.MeshLambertMaterial({color:0xcfd4dc}));floor.position.y=-0.05;cabin.add(floor);
+const adapter=new THREE.Mesh(new THREE.CylinderGeometry(CR,0.6,0.6,40),white);adapter.position.y=-0.4;cabin.add(adapter);
+const seat=new THREE.Group();
+const seatM=new THREE.MeshLambertMaterial({color:0x2b3a5c});
+const s1=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.12,0.6),seatM);s1.position.set(0,0.45,0.75);seat.add(s1);
+const s2=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.8,0.1),seatM);s2.position.set(0,0.85,1.05);seat.add(s2);
+const s3=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.45,0.1),frameM);s3.position.set(0,0.2,0.75);seat.add(s3);
+cabin.add(seat);
+const desk=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.06,0.35),frameM);desk.position.set(0,0.95,-0.9);cabin.add(desk);
+// Қалқып жүретін заттар
+const objs=[];
+function addObj(mesh,rc){cabin.add(mesh);const o={m:mesh,rc,v:new THREE.Vector3(),w:new THREE.Vector3(),home:null};objs.push(o);return o;}
+addObj(new THREE.Mesh(new THREE.SphereGeometry(0.05,16,12),new THREE.MeshLambertMaterial({color:0xd92b2b})),0.05);
+addObj(new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.15,8),new THREE.MeshLambertMaterial({color:0x2850c8})),0.02);
+addObj(new THREE.Mesh(new THREE.BoxGeometry(0.2,0.015,0.14),new THREE.MeshLambertMaterial({color:0x222222})),0.02);
+addObj(new THREE.Mesh(new THREE.SphereGeometry(0.06,16,12),new THREE.MeshPhongMaterial({color:0x4aa8ff,transparent:true,opacity:0.6,shininess:100})),0.06);
+addObj(new THREE.Mesh(new THREE.BoxGeometry(0.15,0.04,0.2),new THREE.MeshLambertMaterial({color:0xe0a030})),0.03);
+addObj(new THREE.Mesh(new THREE.SphereGeometry(0.07,16,12),new THREE.MeshLambertMaterial({color:0xf2d23a})),0.07);
+addObj(new THREE.Mesh(new THREE.TorusKnotGeometry(0.04,0.012,48,8),new THREE.MeshLambertMaterial({color:0x9b59d0})),0.05);
+function resetObjs(){objs.forEach((o,i)=>{const an=i/objs.length*Math.PI*2;o.m.position.set(Math.cos(an)*0.55,o.rc,Math.sin(an)*0.55-0.1);o.m.rotation.set(0,an,0);o.v.set(0,0,0);o.w.set(0,0,0);});}
+resetObjs();
+let wasZero=false;
+function updObjs(dt){
+  const zero=S.state==='flying'&&S.maxH>1&&Math.abs(S.n)<0.05;
+  if(zero&&!wasZero)objs.forEach(o=>{o.v.set(rnd(-0.12,0.12),rnd(0.05,0.25),rnd(-0.12,0.12));o.w.set(rnd(-1.5,1.5),rnd(-1.5,1.5),rnd(-1.5,1.5));});
+  wasZero=zero;
+  const ge=(S.state==='flying'?S.n:1)*g0; // кабинадағы тиімді «ауырлық»
+  for(const o of objs){
+    const p=o.m.position;
+    o.v.y-=ge*dt;p.addScaledVector(o.v,dt);
+    o.m.rotation.x+=o.w.x*dt;o.m.rotation.y+=o.w.y*dt;o.m.rotation.z+=o.w.z*dt;
+    if(p.y<o.rc){p.y=o.rc;if(o.v.y<0)o.v.y=-o.v.y*0.3;if(ge>0.5){o.v.x*=0.85;o.v.z*=0.85;o.w.multiplyScalar(0.85);if(Math.abs(o.v.y)<0.05)o.v.y=0;}}
+    const top=CH+0.9-o.rc;if(p.y>top){p.y=top;if(o.v.y>0)o.v.y=-o.v.y*0.5;}
+    const rr=Math.hypot(p.x,p.z),lim=CR-0.08-o.rc;
+    if(rr>lim){const nx=p.x/rr,nz=p.z/rr;p.x=nx*lim;p.z=nz*lim;const vn=o.v.x*nx+o.v.z*nz;if(vn>0){o.v.x-=1.5*vn*nx;o.v.z-=1.5*vn*nz;}}
+  }
+}
+
+// Алыстан көрінетін нүкте
+function glowTex(col){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');const g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,col);g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);}
+const dot=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex('rgba(255,220,150,1)'),sizeAttenuation:false,depthWrite:false,transparent:true}));
+dot.scale.set(0.035,0.035,1);dot.position.y=6;rocket.add(dot);
+
+// Түтін
+const smokeTex=glowTex('rgba(255,255,255,0.9)');
+const smoke=[];
+for(let i=0;i<180;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeTex,color:0xdddddd,transparent:true,opacity:0,depthWrite:false}));s.visible=false;scene.add(s);smoke.push({s,age:0,life:1,v:new THREE.Vector3(),big:false});}
+let sIdx=0,sAcc=0;
+function spawnSmoke(y,big){const p=smoke[sIdx++%smoke.length];p.s.position.set(rnd(-0.5,0.5),y,rnd(-0.5,0.5));p.age=0;p.life=big?9:5;p.big=big;p.v.set(rnd(-1,1)*(big?9:1.5),big?rnd(0,2):-3,rnd(-1,1)*(big?9:1.5));p.s.visible=true;}
+function clearSmoke(){smoke.forEach(p=>{p.s.visible=false;});}
+function updSmoke(dt){for(const p of smoke){if(!p.s.visible)continue;p.age+=dt;if(p.age>p.life){p.s.visible=false;continue;}const k=p.age/p.life;const sc=(p.big?6:2.5)+p.age*(p.big?3.5:2.5);p.s.scale.set(sc,sc,1);p.s.material.opacity=0.55*(1-k);p.s.position.addScaledVector(p.v,dt);p.v.multiplyScalar(0.985);}}
+
+// Бұлттар
+for(let i=0;i<45;i++){const c=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeTex,color:0xffffff,transparent:true,opacity:0.75,depthWrite:false}));const r=rnd(0,4500),an=Math.random()*Math.PI*2;c.position.set(Math.cos(an)*r,rnd(1800,2800),Math.sin(an)*r);c.scale.set(rnd(250,500),rnd(120,220),1);scene.add(c);}
+
+// Жұлдыздар
+const sp=[];for(let i=0;i<2000;i++){const v=new THREE.Vector3(rnd(-1,1),rnd(-1,1),rnd(-1,1)).normalize().multiplyScalar(1e6);sp.push(v.x,v.y,v.z);}
+const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+const starMat=new THREE.PointsMaterial({color:0xffffff,size:1.6,sizeAttenuation:false,transparent:true,opacity:0,depthWrite:false});
+const stars=new THREE.Points(sg,starMat);rig.add(stars);
+
+// VR-дағы көз қарауыту әсері
+const vigMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0,side:THREE.BackSide,depthTest:false,depthWrite:false});
+const vigSphere=new THREE.Mesh(new THREE.SphereGeometry(0.3,16,12),vigMat);vigSphere.renderOrder=999;camera.add(vigSphere);
+
+// ---------- VR панелі ----------
+const vc=document.createElement('canvas');vc.width=1024;vc.height=760;const vx=vc.getContext('2d');
+const vTex=new THREE.CanvasTexture(vc);
+const vPanel=new THREE.Mesh(new THREE.PlaneGeometry(1.0,0.74),new THREE.MeshBasicMaterial({map:vTex,transparent:true}));
+vPanel.position.set(-0.75,1.35,-0.85);vPanel.rotation.y=0.65;vPanel.visible=false;rig.add(vPanel);
+function drawVR(){
+  vx.clearRect(0,0,1024,760);vx.fillStyle='rgba(10,16,32,0.88)';vx.beginPath();vx.roundRect?vx.roundRect(0,0,1024,760,30):vx.rect(0,0,1024,760);vx.fill();
+  vx.fillStyle='#fff';vx.font='bold 44px sans-serif';vx.fillText('🚀 Зымыран және ғарышкер',36,66);
+  const [zn,zc]=gZone(S.n);
+  vx.font='bold 64px sans-serif';vx.fillStyle=zc;vx.fillText(nf(S.n,1)+' g',36,150);
+  vx.font='34px sans-serif';vx.fillText(zn,250,145);
+  const rows=[['Уақыт',fmtT(S.t)],['Биіктік',fmtH(S.h)],['Жылдамдық',fmtV(S.v)],['Отын',nf(P.fuel?100*S.fuel/P.fuel:0,0)+' %'],['Салмағым',nf(P.ast*g0*S.n,0)+' Н'],['Макс. n',nf(S.maxN,1)+' g'],['Апогей',fmtH(S.maxH)],['Уақыт / камера',warp+'× · '+camNames[cam]]];
+  vx.font='32px sans-serif';
+  rows.forEach((r,i)=>{const col=i%2,row=Math.floor(i/2);const x=36+col*490,y=215+row*56;vx.fillStyle='#9fb0d4';vx.textAlign='left';vx.fillText(r[0],x,y);vx.fillStyle='#fff';vx.textAlign='right';vx.fillText(r[1],x+450,y);});
+  vx.textAlign='left';
+  vx.fillStyle='#ffd27a';vx.font='30px sans-serif';wrap(statusText(),36,470,950,38);
+  vx.fillStyle='#9fb0d4';vx.font='26px sans-serif';
+  vx.fillText('Триггер: ұшыру → уақытты жылдамдату → қайта бастау',36,690);
+  vx.fillText('Grip: камера (ілесу / жерден / ғарышкер)',36,728);
+  vTex.needsUpdate=true;
+}
+function wrap(t,x,y,w,lh){const ws=t.split(' ');let line='',n=0;for(const wd of ws){const tst=line+wd+' ';if(vx.measureText(tst).width>w&&line){vx.fillText(line,x,y);line=wd+' ';y+=lh;if(++n>3)return;}else line=tst;}vx.fillText(line,x,y);}
+
+// Контроллерлер
+const camOrder=['follow','ground','astro'];
+function onSelect(){if(S.state==='flying'){setWarp(warp===1?10:warp===10?50:1);}else doLaunch();}
+for(let i=0;i<2;i++){const c=renderer.xr.getController(i);c.addEventListener('selectstart',onSelect);c.addEventListener('squeezestart',()=>setCam(camOrder[(camOrder.indexOf(cam)+1)%3]));
+  const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,-0.6)]),new THREE.LineBasicMaterial({color:0x88aaff}));c.add(ln);rig.add(c);}
+renderer.xr.addEventListener('sessionstart',()=>{vPanel.visible=true;});
+renderer.xr.addEventListener('sessionend',()=>{vPanel.visible=false;camera.position.set(0,0,0);camera.quaternion.identity();rig.position.set(0,0,0);placeDesktopCam();$('vrbtn').textContent='VR режиміне кіру';});
+
+let xrSession=null;
+(async function(){
+  const b=$('vrbtn'),note=$('vrnote');
+  try{
+    if(navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr')){
+      b.disabled=false;b.textContent='VR режиміне кіру';
+      note.textContent='Көзілдірікте: триггер — ұшыру, grip — камера режимі. «Ғарышкер» режимінде кабинада тұрасыз.';
+      b.onclick=async()=>{
+        if(xrSession){xrSession.end();return;}
+        try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+          xrSession=s;s.addEventListener('end',()=>{xrSession=null;});
+          renderer.xr.setReferenceSpaceType('local-floor');await renderer.xr.setSession(s);b.textContent='VR-дан шығу';
+        }catch(e){note.textContent='VR сессиясы ашылмады: '+e.message+'. Бетті жеке қойындыда (браузерде тікелей) ашып көріңіз.';}
+      };
+    }else throw 0;
+  }catch(e){b.textContent='VR қолжетімсіз';note.textContent='Бұл құрылғыда немесе осы терезеде WebXR жоқ. VR үшін бетті Meta Quest/Pico браузерінде жеке қойындыда ашыңыз. Компьютер мен телефонда 3D режимі жұмыс істейді.';}
+})();
+
+// ---------- График ----------
+const ch=$('chart'),cx=ch.getContext('2d');
+function drawChart(){
+  const W=ch.width,H=ch.height,pl=8,pr=8,pt=24,pb=22;cx.clearRect(0,0,W,H);
+  const hs=S.hist.concat(S.state!=='idle'?[{t:S.t,h:S.h,v:S.v,n:S.n}]:[]);
+  const tMax=Math.max(10,hs[hs.length-1].t),hMax=Math.max(10,...hs.map(p=>p.h)),vMax=Math.max(10,...hs.map(p=>Math.abs(p.v))),nMax=Math.max(2,...hs.map(p=>p.n));
+  const X=t=>pl+(W-pl-pr)*t/tMax,ih=H-pt-pb;
+  cx.strokeStyle='rgba(255,255,255,.12)';cx.lineWidth=1;
+  const v0=pt+ih/2;cx.beginPath();cx.moveTo(pl,v0);cx.lineTo(W-pr,v0);cx.moveTo(pl,H-pb);cx.lineTo(W-pr,H-pb);cx.stroke();
+  const line=(col,f)=>{cx.strokeStyle=col;cx.lineWidth=3;cx.beginPath();hs.forEach((p,i)=>{const y=f(p);i?cx.lineTo(X(p.t),y):cx.moveTo(X(p.t),y);});cx.stroke();};
+  line('#5ab0ff',p=>H-pb-ih*p.h/hMax);
+  line('#ff9a4a',p=>v0-(ih/2)*p.v/vMax);
+  line('#8fe08f',p=>H-pb-ih*Math.max(0,p.n)/nMax);
+  cx.fillStyle='#b7c3e0';cx.font='19px sans-serif';
+  cx.fillText('h '+fmtH(hMax)+'  |v| '+fmtV(vMax)+'  n '+nf(nMax,1)+' g',pl,18);
+  cx.textAlign='right';cx.fillText('t = '+fmtT(tMax),W-pr,H-3);cx.textAlign='left';
+}
+
+// ---------- Мәтін ----------
+function statusText(){
+  if(S.state==='idle')return 'Параметрлерді таңдап, «Ұшыру» батырмасын басыңыз. Ғарышкер орындықта отыр, жүктеме 1 g.';
+  if(S.state==='countdown')return 'Кері санақ…';
+  if(S.state==='landed')return S.note||'Ұшу аяқталды.';
+  if(S.fuel>0){
+    if(S.h<0.01)return 'Қозғалтқыш іске қосылды. Тарту күші салмақтан асқанда зымыран көтеріледі.';
+    if(P.lim&&S.n>=P.limN-0.05)return 'Дроссель жұмыс істеп тұр: тарту күші азайтылды, сондықтан жүктеме '+nf(P.limN,1)+' g-ден аспайды.';
+    return 'Қозғалтқыш жұмыс істеп тұр. Масса азайған сайын үдеу де, ғарышкерге түсетін жүктеме де артады.';
+  }
+  const g=g0*Math.pow(R/(R+S.h),2);
+  if(Math.abs(S.n)<0.05)return 'Қозғалтқыш сөнді — салмақсыздық! Гравитация әлі бар (g ≈ '+nf(g,2)+' м/с²), бірақ кабина мен ғарышкер бірге еркін құлайды.';
+  if(S.v>=0)return 'Отын бітті. Ауа кедергісі зымыранды тежейді, сондықтан ғарышкер аздап алға итеріледі.';
+  return 'Зымыран атмосфераға қайта кірді. Ауа кедергісі тежегендіктен ғарышкерге жүктеме қайта түседі.';
+}
+function updHUD(){
+  $('rT').textContent=fmtT(S.t);$('rH').textContent=fmtH(S.h);$('rV').textContent=fmtV(S.v);
+  $('rA').textContent=nf(S.a,1)+' м/с²';$('rM').textContent=nf(mass(),0)+' кг';
+  $('rF').textContent=nf(P.fuel?100*S.fuel/P.fuel:0,0)+' %';$('rMaxH').textContent=fmtH(S.maxH);$('rMaxV').textContent=fmtV(S.maxV);
+  const [zn,zc]=gZone(S.n);
+  $('gbig').textContent=nf(S.n,1)+' g';$('gbig').style.color=zc;$('gstate').textContent=zn;$('gstate').style.color=zc;
+  $('gmark').style.left=Math.max(0,Math.min(100,S.n/9*100))+'%';
+  $('aW').textContent=nf(P.ast*g0*S.n,0)+' Н';$('aKg').textContent=nf(P.ast*S.n,0)+' кг';
+  $('aMaxN').textContent=nf(S.maxN,1)+' g';$('aZero').textContent=fmtT(S.zeroT);
+  $('status').textContent=statusText();
+  const L=$('launch');
+  if(S.state==='idle'){L.textContent='Ұшыру';L.classList.remove('reset');}
+  else if(S.state==='landed'){L.textContent='Қайта бастау';L.classList.add('reset');}
+  else{L.textContent='Тоқтату';L.classList.add('reset');}
+  drawChart();
+}
+
+// ---------- Негізгі цикл ----------
+setCam('follow');
+const clock=new THREE.Clock();let hudAcc=1,vrAcc=1;const cw=new THREE.Vector3();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),0.1);
+  const cdEl=$('cd');
+  if(S.state==='countdown'){countdown-=dt;cdEl.style.display='block';cdEl.textContent=Math.ceil(countdown);
+    if(countdown<=0){S.state='flying';cdEl.style.display='none';for(let i=0;i<30;i++)spawnSmoke(0.5,true);}}
+  else cdEl.style.display='none';
+  if(S.state==='flying'){const n=Math.min(Math.max(1,Math.round(warp*dt/0.01)),6000);for(let i=0;i<n&&S.state==='flying';i++)step(0.01);}
+  if(S.state!=='flying')S.n=1;
+  rocket.position.y=S.h;
+  const burning=S.state==='flying'&&S.fuel>0;
+  flame.visible=burning;
+  if(burning){const w=Math.min(3,1+S.h/20000);flame.scale.set(w*(0.9+Math.random()*0.2),0.85+Math.random()*0.35,w*(0.9+Math.random()*0.2));
+    if(S.h<40000){sAcc+=dt*35;while(sAcc>1){sAcc--;spawnSmoke(S.h-1.5,S.h<3);}}}
+  updSmoke(dt);
+  updObjs(dt);
+  const xr=renderer.xr.isPresenting;
+  if(xr){
+    if(cam==='astro')rig.position.set(0,S.h+CAB,0);
+    else rig.position.set(0,cam==='follow'?Math.max(0,S.h-4):0,24);
+  }else{
+    rig.position.set(0,0,0);
+    if(cam==='ground'){controls.target.set(0,Math.max(6,S.h+6),0);}
+    else{const ty=cam==='astro'?S.h+CAB+1.0:S.h+6;camera.position.y+=ty-controls.target.y;controls.target.set(0,ty,0);}
+    controls.update();
+  }
+  // Жоғары жүктемеде көз қарауытады (grey-out), шамамен 5 g-ден бастап
+  const vo=cam==='astro'?Math.min(0.85,Math.max(0,(S.n-4.5)/5)):0;
+  $('vig').style.opacity=vo;vigMat.opacity=xr?vo*0.7:0;vigSphere.visible=xr&&vo>0.01;
+  camera.getWorldPosition(cw);
+  const k=Math.min(1,Math.max(0,cw.y/60000));
+  scene.background.copy(skyDay).lerp(skySpace,k);
+  starMat.opacity=Math.min(1,Math.max(0,(cw.y-20000)/40000));
+  sun.intensity=1+0.3*k;
+  hudAcc+=dt;if(hudAcc>0.1){hudAcc=0;updHUD();}
+  if(xr){vrAcc+=dt;if(vrAcc>0.2){vrAcc=0;drawVR();}}
+  renderer.render(scene,camera);
+});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+})();
+</script>
+</body>
+</html>
